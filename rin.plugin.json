@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 2,
+  "id": "shortlinks",
+  "kind": "plugin",
+  "name": "Edge Short Links",
+  "version": "1.0.0",
+  "author": "openRin",
+  "description": "Edge URL shortener plugin (/go/:code, /s/:code) with click stats, expiration, and MCP tools",
+  "i18n": {
+    "en": {
+      "name": "Edge Short Links",
+      "description": "Edge URL shortener plugin (/go/:code, /s/:code) with click stats, expiration, and MCP tools"
+    },
+    "zh-CN": {
+      "name": "边缘短链",
+      "description": "提供 /go/:code 与 /s/:code 边缘短链跳转、点击统计、过期控制与 MCP 工具"
+    },
+    "zh-TW": {
+      "name": "邊緣短鏈",
+      "description": "提供 /go/:code 與 /s/:code 邊緣短鏈跳轉、點擊統計、過期控制與 MCP 工具"
+    },
+    "ja": {
+      "name": "エッジ短縮リンク",
+      "description": "/go/:code および /s/:code のエッジ短縮リダイレクト、クリック統計、有効期限管理、MCP ツールを提供"
+    }
+  },
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "styles": "./src/styles.less",
+  "migrations": "./src/migrations.ts",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/shortlinks"],
+    "services": ["mcp"]
+  }
+}

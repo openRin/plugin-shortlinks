@@ -1,0 +1,135 @@
+.shortlinks-toolbar {
+  width: 100%;
+}
+
+.shortlinks-filters {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.shortlinks-search {
+  flex: 1 1 220px;
+  max-width: 340px;
+  min-width: 160px;
+}
+
+.shortlinks-status-select {
+  width: 136px;
+  flex-shrink: 0;
+}
+
+.shortlinks-list-card {
+  background: var(--rin-surface);
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-lg);
+  overflow: hidden;
+}
+
+.shortlink-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.15rem;
+  border-bottom: 1px solid var(--rin-border);
+  transition: background-color 140ms ease;
+}
+
+.shortlink-row:last-child {
+  border-bottom: none;
+}
+
+.shortlink-row:hover {
+  background: var(--rin-surface-muted);
+}
+
+.shortlink-primary {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+.shortlink-heading {
+  min-width: 0;
+}
+
+.shortlink-code {
+  font-family: var(--rin-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--rin-text);
+  overflow-wrap: anywhere;
+}
+
+.shortlink-title {
+  color: var(--rin-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+}
+
+.shortlink-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 100%;
+  font-size: 0.8125rem;
+  color: var(--rin-text-muted);
+  text-decoration: none;
+}
+
+.shortlink-target span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shortlink-target:hover {
+  color: var(--rin-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.shortlink-meta {
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+}
+
+.shortlink-clicks {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--rin-text-muted);
+}
+
+.shortlink-actions {
+  flex-shrink: 0;
+}
+
+.shortlink-hint {
+  word-break: break-all;
+}
+
+@media (max-width: 640px) {
+  .shortlinks-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .shortlink-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.85rem 1rem;
+  }
+
+  .shortlink-title {
+    max-width: 100%;
+  }
+
+  .shortlink-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
