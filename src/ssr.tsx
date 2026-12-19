@@ -1,12 +1,7 @@
 /** @jsxImportSource @openrin/jsx */
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
-import { getShortlinkByCode, recordShortlinkClick } from "./lib/queries.ts";
-import {
-  isSafeRedirectUrl,
-  isShortlinkExpired,
-  isValidShortlinkCode,
-} from "./lib/types.ts";
-import { ensureShortlinksTable } from "./migrations.ts";
+import { resolveShortlinkRedirect } from "./lib/redirect.ts";
+import { isValidShortlinkCode } from "./lib/types.ts";
 
 const SHORTLINK_PATH_REGEX = /^\/(?:go|s)\/([^/]+)$/;
 
@@ -35,19 +30,15 @@ export const shortlinksSsrPlugin = defineSsrPlugin({
         priority: 10,
         match: matchShortlinkPath,
         async load({ db }, params) {
-          const code = params.code ?? "";
-          if (!isValidShortlinkCode(code)) return null;
+          const resolved = await resolveShortlinkRedirect(db, params.code ?? "");
+          if (resolved.kind === "not_found") return null;
 
-          await ensureShortlinksTable(db);
-          const link = await getShortlinkByCode(db, code);
-          if (!link || !link.enabled) return null;
-
-          if (isShortlinkExpired(link.expiresAt)) {
+          if (resolved.kind === "expired") {
             const headers: Record<string, string> = {
               "X-Robots-Tag": "noindex, nofollow",
             };
             return {
-              data: { code: link.code, expired: true },
+              data: { code: resolved.code, expired: true },
               rawResponse: {
                 body: "Short link has expired",
                 contentType: "text/plain; charset=utf-8",
@@ -58,22 +49,16 @@ export const shortlinksSsrPlugin = defineSsrPlugin({
             };
           }
 
-          if (!isSafeRedirectUrl(link.targetUrl)) {
-            return null;
-          }
-
-          await recordShortlinkClick(db, link.id);
-
           const headers: Record<string, string> = {
-            Location: link.targetUrl,
+            Location: resolved.location,
             "X-Robots-Tag": "noindex, nofollow",
           };
           return {
-            data: { code: link.code, expired: false },
+            data: { code: resolved.code, expired: false },
             rawResponse: {
               body: "",
               contentType: "text/plain; charset=utf-8",
-              status: link.statusCode === 301 ? 301 : 302,
+              status: resolved.status,
               cacheControl: "no-store",
               headers,
             },

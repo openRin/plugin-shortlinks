@@ -23,6 +23,11 @@ export const shortlinksServerPlugin = defineServerPlugin({
         import("./server/routes.ts").then((m) => m.createShortlinksRoutes()),
       ),
     );
+    ctx.onDispose(
+      router.lazy("/v1/shortlinks", () =>
+        import("./server/routes.ts").then((m) => m.createShortlinksPublicRoutes()),
+      ),
+    );
 
     const mcpService: McpService | undefined =
       typeof ctx.service === "function" ? ctx.service("mcp") : undefined;
