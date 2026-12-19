@@ -3,7 +3,6 @@ import { AdminListState, AdminPagination } from "@openrin/admin-ui";
 import {
   RinBadge,
   RinButton,
-  RinCard,
   RinColumn,
   RinInput,
   RinRow,
@@ -88,7 +87,7 @@ const filterOptions = computed<RinSelectOption[]>(() => [
     </RinRow>
 
     <AdminListState
-      layout="column"
+      layout="list-card"
       :loading="loading"
       :has-loaded="hasLoaded"
       :empty="items.length === 0"
@@ -104,83 +103,81 @@ const filterOptions = computed<RinSelectOption[]>(() => [
         </RinButton>
       </template>
 
-      <RinCard padding="none" class="shortlinks-list-card">
-        <div
-          v-for="item in items"
-          :key="item.id"
-          class="shortlink-row"
-        >
-          <RinColumn :gap="1" class="shortlink-primary">
-            <RinRow :gap="2" align="center" wrap class="shortlink-heading">
-              <code class="shortlink-code">/go/{{ item.code }}</code>
-              <span v-if="item.title" class="rin-text shortlink-title" data-size="sm" data-weight="medium">
-                {{ item.title }}
-              </span>
-              <RinBadge :tone="getStatusMeta(item).tone">
-                {{ getStatusMeta(item).label }}
-              </RinBadge>
-              <RinBadge tone="muted">{{ item.statusCode }}</RinBadge>
-            </RinRow>
-
-            <a
-              :href="item.targetUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="shortlink-target"
-              :title="item.targetUrl"
-            >
-              <span>{{ item.targetUrl }}</span>
-              <ExternalLink :size="12" />
-            </a>
-
-            <RinRow :gap="3" align="center" wrap class="shortlink-meta">
-              <span class="shortlink-clicks">
-                <MousePointerClick :size="12" />
-                <span>{{ t("shortlinks.clicksLabel", { count: item.clicks }) }}</span>
-              </span>
-              <span v-if="item.expiresAt" class="rin-text" data-size="xs" data-tone="muted">
-                {{ t("shortlinks.expiresAtLabel", { time: formatShortlinkTimestamp(item.expiresAt) }) }}
-              </span>
-              <span v-if="item.lastClickedAt" class="rin-text" data-size="xs" data-tone="muted">
-                {{ t("shortlinks.lastClicked", { time: formatShortlinkTimestamp(item.lastClickedAt) }) }}
-              </span>
-            </RinRow>
-          </RinColumn>
-
-          <RinRow :gap="1" align="center" class="shortlink-actions">
-            <RinButton
-              type="button"
-              variant="ghost"
-              size="sm"
-              :title="t('shortlinks.copyLink')"
-              :aria-label="t('shortlinks.copyLink')"
-              @click="copyShortUrl(item.code)"
-            >
-              <Copy :size="14" />
-            </RinButton>
-            <RinButton
-              type="button"
-              variant="ghost"
-              size="sm"
-              :title="t('shortlinks.edit')"
-              :aria-label="t('shortlinks.edit')"
-              @click="openEditDialog(item)"
-            >
-              <Pencil :size="14" />
-            </RinButton>
-            <RinButton
-              type="button"
-              variant="ghost"
-              size="sm"
-              :title="t('shortlinks.delete')"
-              :aria-label="t('shortlinks.delete')"
-              @click="confirmDelete(item)"
-            >
-              <Trash2 :size="14" />
-            </RinButton>
+      <div
+        v-for="item in items"
+        :key="item.id"
+        class="shortlink-row"
+      >
+        <RinColumn :gap="1" class="shortlink-primary">
+          <RinRow :gap="2" align="center" wrap class="shortlink-heading">
+            <code class="shortlink-code">/go/{{ item.code }}</code>
+            <span v-if="item.title" class="shortlink-title" :title="item.title">
+              {{ item.title }}
+            </span>
+            <RinBadge :tone="getStatusMeta(item).tone">
+              {{ getStatusMeta(item).label }}
+            </RinBadge>
+            <RinBadge tone="muted">{{ item.statusCode }}</RinBadge>
           </RinRow>
-        </div>
-      </RinCard>
+
+          <a
+            :href="item.targetUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="shortlink-target"
+            :title="item.targetUrl"
+          >
+            <span>{{ item.targetUrl }}</span>
+            <ExternalLink :size="12" class="shortlink-target-icon" />
+          </a>
+
+          <RinRow :gap="3" align="center" wrap class="shortlink-meta">
+            <span class="shortlink-clicks">
+              <MousePointerClick :size="12" />
+              <span>{{ t("shortlinks.clicksLabel", { count: item.clicks }) }}</span>
+            </span>
+            <span v-if="item.expiresAt" class="shortlink-meta-item">
+              {{ t("shortlinks.expiresAtLabel", { time: formatShortlinkTimestamp(item.expiresAt) }) }}
+            </span>
+            <span v-if="item.lastClickedAt" class="shortlink-meta-item">
+              {{ t("shortlinks.lastClicked", { time: formatShortlinkTimestamp(item.lastClickedAt) }) }}
+            </span>
+          </RinRow>
+        </RinColumn>
+
+        <RinRow :gap="1" align="center" class="shortlink-actions">
+          <RinButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            :title="t('shortlinks.copyLink')"
+            :aria-label="t('shortlinks.copyLink')"
+            @click="copyShortUrl(item.code)"
+          >
+            <Copy :size="14" />
+          </RinButton>
+          <RinButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            :title="t('shortlinks.edit')"
+            :aria-label="t('shortlinks.edit')"
+            @click="openEditDialog(item)"
+          >
+            <Pencil :size="14" />
+          </RinButton>
+          <RinButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            :title="t('shortlinks.delete')"
+            :aria-label="t('shortlinks.delete')"
+            @click="confirmDelete(item)"
+          >
+            <Trash2 :size="14" />
+          </RinButton>
+        </RinRow>
+      </div>
     </AdminListState>
 
     <AdminPagination
@@ -200,3 +197,157 @@ const filterOptions = computed<RinSelectOption[]>(() => [
     />
   </RinColumn>
 </template>
+
+<style scoped lang="less">
+.shortlinks-toolbar {
+  width: 100%;
+}
+
+.shortlinks-filters {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.shortlinks-search {
+  flex: 1 1 220px;
+  max-width: 320px;
+  min-width: 160px;
+}
+
+.shortlinks-status-select {
+  width: 136px;
+  flex-shrink: 0;
+}
+
+.shortlink-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rin-space-4);
+  padding: 0.9rem 1.15rem;
+  transition: background-color var(--rin-motion-fast);
+
+  &:hover {
+    background: var(--rin-surface-muted);
+  }
+}
+
+.shortlink-primary {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+.shortlink-heading {
+  min-width: 0;
+}
+
+.shortlink-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--rin-radius-sm);
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface-subtle);
+  font-family: var(--rin-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--rin-text);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.shortlink-title {
+  color: var(--rin-text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+}
+
+.shortlink-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 100%;
+  font-size: 0.8125rem;
+  color: var(--rin-text-muted);
+  text-decoration: none;
+  transition: color var(--rin-motion-fast);
+
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:hover {
+    color: var(--rin-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
+.shortlink-target-icon {
+  flex-shrink: 0;
+}
+
+.shortlink-meta {
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+}
+
+.shortlink-meta-item {
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+}
+
+.shortlink-clicks {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--rin-text-muted);
+}
+
+.shortlink-actions {
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .shortlinks-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .shortlinks-status-select {
+    flex: 1 1 auto;
+    min-width: 120px;
+  }
+
+  .shortlink-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.85rem 1rem;
+  }
+
+  .shortlink-primary {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .shortlink-title {
+    max-width: 100%;
+  }
+
+  .shortlink-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+</style>

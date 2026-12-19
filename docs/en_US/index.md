@@ -28,10 +28,20 @@ RIN_PLUGINS="openRin/plugin-shortlinks#main"
 
 - Redirect responses send `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow` so edits and disables take effect immediately and redirect routes stay out of search indexes.
 - Missing or disabled codes fall through to a standard `404` page; expired codes return `410 Gone`.
+- **R2 Static Mirror support**: The manifest declares `workerRoutes: ["/go/", "/s/"]` so `/go/:code` and `/s/:code` route directly to the Worker after redeploying with a compatible build. Before redeploying, `/api/v1/shortlinks/go/:code` and `/api/v1/shortlinks/s/:code` work immediately as Worker-routed redirect endpoints.
 - All data lives in the owned `shortlinks` table for clean uninstall purging.
 
 <details>
 <summary>Developer Reference (HTTP API, MCP Tools & D1 Schema)</summary>
+
+### Public Redirect API (R2 Static Mirror Fallback)
+
+Mounted at `/api/v1/shortlinks` (public, always sends `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`):
+
+| Method & Path | Description |
+| --- | --- |
+| `GET /api/v1/shortlinks/go/:code` | Redirects to the destination URL (`302`/`301`) and increments clicks; returns `404` when missing/disabled and `410` when expired. |
+| `GET /api/v1/shortlinks/s/:code` | Same behavior for the `/s/:code` prefix. |
 
 ### Admin HTTP API
 

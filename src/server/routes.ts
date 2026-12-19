@@ -1,4 +1,4 @@
-import { Router } from "@openrin/contracts/router";
+import { Router, type RouterContext } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
@@ -9,6 +9,7 @@ import {
   listShortlinks,
   updateShortlink,
 } from "../lib/queries.ts";
+import { resolveShortlinkRedirect } from "../lib/redirect.ts";
 import {
   CreateShortlinkSchema,
   isValidShortlinkCode,
@@ -197,6 +198,50 @@ export function createShortlinksRoutes() {
 
     return c.json({ ok: true, id });
   });
+
+  return app;
+}
+
+export function createShortlinksPublicRoutes() {
+  registerShortlinksServerErrors();
+  const app = new Router<ServerEnv>();
+
+  const handleRedirect = async (c: RouterContext<ServerEnv>) => {
+    setCacheScope(c, "none");
+    skipD1Bookmark(c);
+
+    const rawCode = c.req.param("code") ?? "";
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(rawCode);
+    } catch {
+      c.header("Cache-Control", "no-store");
+      c.header("X-Robots-Tag", "noindex, nofollow");
+      return c.json(await localizedErrorPayload(c, "NOT_FOUND", "shortlinks.notFound"), 404);
+    }
+
+    const db = c.get("rawDb");
+    const resolved = await resolveShortlinkRedirect(db, decoded);
+    if (resolved.kind === "not_found") {
+      c.header("Cache-Control", "no-store");
+      c.header("X-Robots-Tag", "noindex, nofollow");
+      return c.json(await localizedErrorPayload(c, "NOT_FOUND", "shortlinks.notFound"), 404);
+    }
+
+    if (resolved.kind === "expired") {
+      return c.text("Short link has expired", 410, {
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+      });
+    }
+
+    c.header("Cache-Control", "no-store");
+    c.header("X-Robots-Tag", "noindex, nofollow");
+    return c.redirect(resolved.location, resolved.status);
+  };
+
+  app.get("/go/:code", handleRedirect);
+  app.get("/s/:code", handleRedirect);
 
   return app;
 }

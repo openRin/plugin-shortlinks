@@ -28,10 +28,20 @@ RIN_PLUGINS="openRin/plugin-shortlinks#main"
 
 - 跳转响应自带 `Cache-Control: no-store` 与 `X-Robots-Tag: noindex, nofollow`，修改目标链接或停用后立即生效，且不会被搜索引擎收录跳转页。
 - 已停用或不存在的短码返回标准 `404` 页面；已过期的短码返回 `410 Gone`。
+- 支持 **R2 静态镜像** 模式：清单已声明 `workerRoutes: ["/go/", "/s/"]`，站点使用新版构建重新部署后 `/go/:code` 与 `/s/:code` 会直达 Worker；在重新部署前，也可立即通过 `/api/v1/shortlinks/go/:code` 或 `/api/v1/shortlinks/s/:code` 完成跳转并统计点击。
 - 插件声明了独立数据表 `shortlinks`，卸载并清理数据时可安全回收。
 
 <details>
 <summary>开发者参考（API、MCP 工具与 D1 表结构）</summary>
+
+### 公开跳转接口（R2 静态镜像回退）
+
+挂载于 `/api/v1/shortlinks`（无需登录，响应固定 `Cache-Control: no-store` 与 `X-Robots-Tag: noindex, nofollow`）：
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /api/v1/shortlinks/go/:code` | 校验并跳转到目标链接（`302` / `301`），原子累加点击次数；不存在/停用返回 `404`，过期返回 `410`。 |
+| `GET /api/v1/shortlinks/s/:code` | 同上，对应 `/s/:code` 前缀。 |
 
 ### HTTP 管理接口
 

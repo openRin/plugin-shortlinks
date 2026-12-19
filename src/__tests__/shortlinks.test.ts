@@ -20,9 +20,10 @@ import {
   isValidShortlinkCode,
   normalizeExpiresAt,
 } from "../lib/types.ts";
+import manifest from "../../rin.plugin.json";
 import { ensureShortlinksTable, SHORTLINKS_MIGRATIONS } from "../migrations.ts";
 import { registerShortlinksMcpTools } from "../server/mcp.ts";
-import { createShortlinksRoutes } from "../server/routes.ts";
+import { createShortlinksPublicRoutes, createShortlinksRoutes } from "../server/routes.ts";
 import { matchShortlinkPath, shortlinksSsrPlugin } from "../ssr.tsx";
 
 function createD1Adapter(): RinD1Database {
@@ -115,6 +116,29 @@ function createAdminTestApp(db: RinD1Database, role: "admin" | "user" | null = "
   return {
     async request(path: string, init?: RequestInit) {
       const req = new Request(`https://blog.example.com/v1/admin/shortlinks${path}`, init);
+      return root.fetch(req);
+    },
+  };
+}
+
+function createPublicTestApp(db: RinD1Database) {
+  const root = new Router<ServerEnv>();
+  root.onError((err, c) => {
+    if (err instanceof AppError) {
+      return c.json({ error: { code: err.code, message: err.message } }, err.status as never);
+    }
+    return c.json({ error: { code: "INTERNAL", message: String(err) } }, 500);
+  });
+  root.use("*", async (c, next) => {
+    c.set("rawDb", db as unknown as D1Database);
+    c.set("user", null);
+    await next();
+  });
+  root.route("/v1/shortlinks", createShortlinksPublicRoutes());
+
+  return {
+    async request(path: string, init?: RequestInit) {
+      const req = new Request(`https://blog.example.com/v1/shortlinks${path}`, init);
       return root.fetch(req);
     },
   };
@@ -359,6 +383,133 @@ describe("shortlinks SSR redirects", () => {
     const expired = await ssr.resolve("/go/old");
     expect(expired?.rawResponse?.status).toBe(410);
     expect(expired?.rawResponse?.cacheControl).toBe("no-store");
+  });
+});
+
+describe("shortlinks public redirect API & manifest (R2 static mirror)", () => {
+  it("declares workerRoutes and publicReadRoutes without legacy styles field", () => {
+    expect((manifest as { workerRoutes?: string[] }).workerRoutes).toEqual(["/go/", "/s/"]);
+    expect(manifest.serverCapabilities?.routes).toEqual([
+      "/v1/admin/shortlinks",
+      "/v1/shortlinks",
+    ]);
+    expect(manifest.serverCapabilities?.publicReadRoutes).toEqual(["/v1/shortlinks"]);
+    expect("styles" in manifest).toBe(false);
+  });
+
+  it("redirects /v1/shortlinks/go/:code (302) and /v1/shortlinks/s/:code (301), increments clicks, and handles 404/410", async () => {
+    const db = createD1Adapter();
+    await ensureShortlinksTable(db);
+    const pub = createPublicTestApp(db);
+
+    await db
+      .prepare(
+        "INSERT INTO shortlinks (code, target_url, title, description, status_code, enabled, clicks, expires_at, last_clicked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)",
+      )
+      .bind(
+        "docs",
+        "https://docs.openrin.org/",
+        "Docs",
+        "",
+        302,
+        1,
+        "2026-01-01T00:00:00.000Z",
+        "2026-01-01T00:00:00.000Z",
+      )
+      .run();
+
+    await db
+      .prepare(
+        "INSERT INTO shortlinks (code, target_url, title, description, status_code, enabled, clicks, expires_at, last_clicked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)",
+      )
+      .bind(
+        "gh",
+        "https://github.com/openRin/Rin",
+        "GitHub",
+        "",
+        301,
+        1,
+        "2026-01-01T00:00:00.000Z",
+        "2026-01-01T00:00:00.000Z",
+      )
+      .run();
+
+    await db
+      .prepare(
+        "INSERT INTO shortlinks (code, target_url, title, description, status_code, enabled, clicks, expires_at, last_clicked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)",
+      )
+      .bind(
+        "off",
+        "https://example.com/off",
+        "Off",
+        "",
+        302,
+        0,
+        "2026-01-01T00:00:00.000Z",
+        "2026-01-01T00:00:00.000Z",
+      )
+      .run();
+
+    await db
+      .prepare(
+        "INSERT INTO shortlinks (code, target_url, title, description, status_code, enabled, clicks, expires_at, last_clicked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?)",
+      )
+      .bind(
+        "old",
+        "https://example.com/old",
+        "Old",
+        "",
+        302,
+        1,
+        "2020-01-01T00:00:00.000Z",
+        "2020-01-01T00:00:00.000Z",
+        "2020-01-01T00:00:00.000Z",
+      )
+      .run();
+
+    const goRes = await pub.request("/go/docs", { redirect: "manual" });
+    expect(goRes.status).toBe(302);
+    expect(goRes.headers.get("Location")).toBe("https://docs.openrin.org/");
+    expect(goRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(goRes.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(goRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
+    expect(goRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
+
+    const sRes = await pub.request("/s/gh", { redirect: "manual" });
+    expect(sRes.status).toBe(301);
+    expect(sRes.headers.get("Location")).toBe("https://github.com/openRin/Rin");
+    expect(sRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(sRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
+    expect(sRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
+
+    const docsGoViaS = await pub.request("/s/docs", { redirect: "manual" });
+    expect(docsGoViaS.status).toBe(302);
+
+    const docsRow = await db
+      .prepare("SELECT clicks, last_clicked_at FROM shortlinks WHERE code = ?")
+      .bind("docs")
+      .first<{ clicks: number; last_clicked_at: string | null }>();
+    expect(docsRow?.clicks).toBe(2);
+    expect(docsRow?.last_clicked_at).toBeTruthy();
+
+    const missingRes = await pub.request("/go/missing", { redirect: "manual" });
+    expect(missingRes.status).toBe(404);
+    expect(missingRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(missingRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
+
+    const disabledRes = await pub.request("/s/off", { redirect: "manual" });
+    expect(disabledRes.status).toBe(404);
+    expect(disabledRes.headers.get("Cache-Control")).toBe("no-store");
+
+    const invalidCodeRes = await pub.request("/go/bad%2Fcode", { redirect: "manual" });
+    expect(invalidCodeRes.status).toBe(404);
+
+    const expiredRes = await pub.request("/go/old", { redirect: "manual" });
+    expect(expiredRes.status).toBe(410);
+    expect(expiredRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(expiredRes.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(expiredRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
+    expect(expiredRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
   });
 });
 

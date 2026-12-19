@@ -28,10 +28,11 @@
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
-  "styles": "./src/styles.less",
   "migrations": "./src/migrations.ts",
+  "workerRoutes": ["/go/", "/s/"],
   "serverCapabilities": {
-    "routes": ["/v1/admin/shortlinks"],
+    "routes": ["/v1/admin/shortlinks", "/v1/shortlinks"],
+    "publicReadRoutes": ["/v1/shortlinks"],
     "services": ["mcp"]
   }
 }
