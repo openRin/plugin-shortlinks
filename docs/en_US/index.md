@@ -6,6 +6,10 @@ Zero-dependency edge URL shortener for OpenRin serving `/go/:code` and `/s/:code
 - **Click tracking & safety**: Atomically increments click counts and timestamps with `no-store` caching, strictly allowing only `http://` and `https://` destinations.
 - **Admin UI & automation**: Dedicated admin page with search, status filtering, pagination, and one-click copy, plus 3 MCP tools.
 
+## Preview
+
+![Edge Short Links admin console with 301/302 status codes, expiration dates, and click counts](/screenshots/plugin-shortlinks-admin.webp)
+
 ## Installation & Quick Usage
 
 ### Install

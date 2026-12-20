@@ -11,6 +11,10 @@ Official OpenRin edge URL shortener plugin serving `/go/:code` and `/s/:code` re
 - 4-locale plugin-local i18n (`en`, `zh-CN`, `zh-TW`, `ja`).
 - Optional MCP tool integration (`list_shortlinks`, `create_shortlink`, `delete_shortlink`).
 
+## Preview
+
+<a href="https://docs.openrin.org/screenshots/plugin-shortlinks-admin.webp"><img src="https://docs.openrin.org/screenshots/plugin-shortlinks-admin-1440w.webp" alt="Edge Short Links admin console with 301/302 status codes, expiration dates, and click counts" /></a>
+
 ## Installation
 
 Add to `RIN_PLUGINS` or install from the OpenRin Admin plugin marketplace:
