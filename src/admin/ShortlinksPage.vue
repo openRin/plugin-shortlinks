@@ -70,6 +70,7 @@ const rows = computed(() =>
             type="search"
             size="sm"
             :placeholder="t('shortlinks.searchPlaceholder')"
+            :aria-label="t('shortlinks.searchPlaceholder')"
           />
         </div>
         <div class="shortlinks-status-select">
