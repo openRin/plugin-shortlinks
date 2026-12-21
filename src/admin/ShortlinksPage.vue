@@ -54,6 +54,16 @@ const filterOptions = computed<RinSelectOption[]>(() => [
   { value: "enabled", label: t("shortlinks.filterEnabled") },
   { value: "disabled", label: t("shortlinks.filterDisabled") },
 ]);
+
+const rows = computed(() =>
+  items.value.map((item) => {
+    const status = getStatusMeta(item);
+    return {
+      item,
+      statusBadge: status.tone === "success" ? null : status,
+    };
+  }),
+);
 </script>
 
 <template>
@@ -104,7 +114,7 @@ const filterOptions = computed<RinSelectOption[]>(() => [
       </template>
 
       <div
-        v-for="item in items"
+        v-for="{ item, statusBadge } in rows"
         :key="item.id"
         class="shortlink-row"
       >
@@ -114,10 +124,9 @@ const filterOptions = computed<RinSelectOption[]>(() => [
             <span v-if="item.title" class="shortlink-title" :title="item.title">
               {{ item.title }}
             </span>
-            <RinBadge :tone="getStatusMeta(item).tone">
-              {{ getStatusMeta(item).label }}
+            <RinBadge v-if="statusBadge" :tone="statusBadge.tone">
+              {{ statusBadge.label }}
             </RinBadge>
-            <RinBadge tone="muted">{{ item.statusCode }}</RinBadge>
           </RinRow>
 
           <a
@@ -132,6 +141,9 @@ const filterOptions = computed<RinSelectOption[]>(() => [
           </a>
 
           <RinRow :gap="3" align="center" wrap class="shortlink-meta">
+            <span class="shortlink-meta-item shortlink-http-status">
+              HTTP {{ item.statusCode }}
+            </span>
             <span class="shortlink-clicks">
               <MousePointerClick :size="12" />
               <span>{{ t("shortlinks.clicksLabel", { count: item.clicks }) }}</span>
@@ -304,6 +316,10 @@ const filterOptions = computed<RinSelectOption[]>(() => [
 .shortlink-meta-item {
   font-size: 0.75rem;
   color: var(--rin-text-muted);
+}
+
+.shortlink-http-status {
+  font-variant-numeric: tabular-nums;
 }
 
 .shortlink-clicks {
