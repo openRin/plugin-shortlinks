@@ -469,14 +469,12 @@ describe("shortlinks public redirect API & manifest (R2 static mirror)", () => {
     expect(goRes.headers.get("Location")).toBe("https://docs.openrin.org/");
     expect(goRes.headers.get("Cache-Control")).toBe("no-store");
     expect(goRes.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
-    expect(goRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(goRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
 
     const sRes = await pub.request("/s/gh", { redirect: "manual" });
     expect(sRes.status).toBe(301);
     expect(sRes.headers.get("Location")).toBe("https://github.com/openRin/Rin");
     expect(sRes.headers.get("Cache-Control")).toBe("no-store");
-    expect(sRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(sRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
 
     const docsGoViaS = await pub.request("/s/docs", { redirect: "manual" });
@@ -492,7 +490,6 @@ describe("shortlinks public redirect API & manifest (R2 static mirror)", () => {
     const missingRes = await pub.request("/go/missing", { redirect: "manual" });
     expect(missingRes.status).toBe(404);
     expect(missingRes.headers.get("Cache-Control")).toBe("no-store");
-    expect(missingRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
 
     const disabledRes = await pub.request("/s/off", { redirect: "manual" });
     expect(disabledRes.status).toBe(404);
@@ -505,7 +502,6 @@ describe("shortlinks public redirect API & manifest (R2 static mirror)", () => {
     expect(expiredRes.status).toBe(410);
     expect(expiredRes.headers.get("Cache-Control")).toBe("no-store");
     expect(expiredRes.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
-    expect(expiredRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(expiredRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
   });
 });

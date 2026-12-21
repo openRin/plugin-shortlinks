@@ -1,7 +1,6 @@
 import { Router, type RouterContext } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { setCacheScope, skipD1Bookmark } from "@openrin/server/cache-scope";
 import { localizedErrorPayload, validateJson } from "@openrin/server/errors";
 import {
   createShortlink,
@@ -66,8 +65,7 @@ export function createShortlinksRoutes() {
   });
 
   app.post("/", validateJson(CreateShortlinkSchema, "shortlinks.invalidPayload"), async (c) => {
-    setCacheScope(c, "none");
-    skipD1Bookmark(c);
+    c.header("X-Rin-Skip-D1-Bookmark", "1");
 
     const input = c.req.valid<ShortlinkInputPayload>("json");
     const trimmedCode = input.code?.trim();
@@ -109,8 +107,7 @@ export function createShortlinksRoutes() {
   });
 
   app.put("/:id", validateJson(UpdateShortlinkSchema, "shortlinks.invalidPayload"), async (c) => {
-    setCacheScope(c, "none");
-    skipD1Bookmark(c);
+    c.header("X-Rin-Skip-D1-Bookmark", "1");
 
     const id = parsePositiveInt(c.req.param("id"));
     if (id === null) {
@@ -173,8 +170,7 @@ export function createShortlinksRoutes() {
   });
 
   app.delete("/:id", async (c) => {
-    setCacheScope(c, "none");
-    skipD1Bookmark(c);
+    c.header("X-Rin-Skip-D1-Bookmark", "1");
 
     const id = parsePositiveInt(c.req.param("id"));
     if (id === null) {
@@ -200,8 +196,7 @@ export function createShortlinksPublicRoutes() {
   const app = new Router<ServerEnv>();
 
   const handleRedirect = async (c: RouterContext<ServerEnv>) => {
-    setCacheScope(c, "none");
-    skipD1Bookmark(c);
+    c.header("X-Rin-Skip-D1-Bookmark", "1");
 
     const rawCode = c.req.param("code") ?? "";
     let decoded: string;
