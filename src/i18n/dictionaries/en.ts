@@ -22,7 +22,8 @@ export const shortlinksAdmin = {
     edit: "Edit",
     delete: "Delete",
     deleteTitle: "Delete short link",
-    deleteConfirm: "Delete short link /go/{{code}}? Existing links using this code will stop working.",
+    deleteConfirm:
+      "Delete short link /go/{{code}}? Existing links using this code will stop working.",
     deleted: "Short link deleted",
     created: "Short link created",
     updated: "Short link updated",

@@ -9,14 +9,7 @@ import {
   RinSelect,
   type RinSelectOption,
 } from "@openrin/ui";
-import {
-  Copy,
-  ExternalLink,
-  MousePointerClick,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-vue-next";
+import { Copy, ExternalLink, MousePointerClick, Pencil, Plus, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
 import ShortlinkDialog from "./ShortlinkDialog.vue";
 import {

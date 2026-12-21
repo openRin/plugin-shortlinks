@@ -22,7 +22,8 @@ export const shortlinksAdmin = {
     edit: "編集",
     delete: "削除",
     deleteTitle: "短縮リンクを削除",
-    deleteConfirm: "短縮リンク /go/{{code}} を削除しますか？このコードへのアクセスは無効になります。",
+    deleteConfirm:
+      "短縮リンク /go/{{code}} を削除しますか？このコードへのアクセスは無効になります。",
     deleted: "短縮リンクを削除しました",
     created: "短縮リンクを作成しました",
     updated: "短縮リンクを更新しました",
