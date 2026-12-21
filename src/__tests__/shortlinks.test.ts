@@ -14,13 +14,13 @@ import type {
 } from "@openrin/plugin-kernel/ssr";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
+import manifest from "../../rin.plugin.json";
 import {
   generateShortlinkCode,
   isSafeRedirectUrl,
   isValidShortlinkCode,
   normalizeExpiresAt,
 } from "../lib/types.ts";
-import manifest from "../../rin.plugin.json";
 import { ensureShortlinksTable, SHORTLINKS_MIGRATIONS } from "../migrations.ts";
 import { registerShortlinksMcpTools } from "../server/mcp.ts";
 import { createShortlinksPublicRoutes, createShortlinksRoutes } from "../server/routes.ts";
@@ -389,10 +389,7 @@ describe("shortlinks SSR redirects", () => {
 describe("shortlinks public redirect API & manifest (R2 static mirror)", () => {
   it("declares workerRoutes and publicReadRoutes without legacy styles field", () => {
     expect((manifest as { workerRoutes?: string[] }).workerRoutes).toEqual(["/go/", "/s/"]);
-    expect(manifest.serverCapabilities?.routes).toEqual([
-      "/v1/admin/shortlinks",
-      "/v1/shortlinks",
-    ]);
+    expect(manifest.serverCapabilities?.routes).toEqual(["/v1/admin/shortlinks", "/v1/shortlinks"]);
     expect(manifest.serverCapabilities?.publicReadRoutes).toEqual(["/v1/shortlinks"]);
     expect("styles" in manifest).toBe(false);
   });
@@ -564,7 +561,10 @@ describe("shortlinks admin REST API", () => {
 
     const searchRes = await api.request("/?q=OpenRin%20Home&limit=1&offset=0");
     expect(searchRes.status).toBe(200);
-    const searchJson = (await searchRes.json()) as { items: Array<{ code: string }>; total: number };
+    const searchJson = (await searchRes.json()) as {
+      items: Array<{ code: string }>;
+      total: number;
+    };
     expect(searchJson.total).toBe(1);
     expect(searchJson.items[0]?.code).toBe("rin");
 
@@ -599,11 +599,7 @@ describe("shortlinks MCP tools", () => {
     const db = createD1Adapter();
     const mcp = createMcpHarness(db);
 
-    expect(mcp.names().sort()).toEqual([
-      "create_shortlink",
-      "delete_shortlink",
-      "list_shortlinks",
-    ]);
+    expect(mcp.names().sort()).toEqual(["create_shortlink", "delete_shortlink", "list_shortlinks"]);
 
     const bad = await mcp.call("create_shortlink", { targetUrl: "javascript:alert(1)" });
     expect(bad?.isError).toBe(true);
@@ -619,12 +615,12 @@ describe("shortlinks MCP tools", () => {
     expect(item.code).toBe("mcp-link");
 
     const listed = await mcp.call("list_shortlinks", { limit: 10, offset: 0 });
-    expect((listed?.data as { total: number }).total).toBe(1);
+    expect((listed!.data as { total: number }).total).toBe(1);
 
     const deleted = await mcp.call("delete_shortlink", { id: item.id });
     expect(deleted?.mutated).toBe(true);
 
     const afterDelete = await mcp.call("list_shortlinks", { limit: 10, offset: 0 });
-    expect((afterDelete?.data as { total: number }).total).toBe(0);
+    expect((afterDelete!.data as { total: number }).total).toBe(0);
   });
 });

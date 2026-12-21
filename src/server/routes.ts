@@ -65,24 +65,79 @@ export function createShortlinksRoutes() {
     return c.json(result);
   });
 
-  app.post(
-    "/",
-    validateJson(CreateShortlinkSchema, "shortlinks.invalidPayload"),
-    async (c) => {
-      setCacheScope(c, "none");
-      skipD1Bookmark(c);
+  app.post("/", validateJson(CreateShortlinkSchema, "shortlinks.invalidPayload"), async (c) => {
+    setCacheScope(c, "none");
+    skipD1Bookmark(c);
 
-      const input = c.req.valid<ShortlinkInputPayload>("json");
-      const trimmedCode = input.code?.trim();
-      if (trimmedCode && !isValidShortlinkCode(trimmedCode)) {
+    const input = c.req.valid<ShortlinkInputPayload>("json");
+    const trimmedCode = input.code?.trim();
+    if (trimmedCode && !isValidShortlinkCode(trimmedCode)) {
+      return c.json(await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidCode"), 400);
+    }
+
+    const targetUrl = normalizeTargetUrl(input.targetUrl);
+    if (!targetUrl) {
+      return c.json(await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidUrl"), 400);
+    }
+
+    const expires = normalizeExpiresAt(input.expiresAt);
+    if (!expires.ok) {
+      return c.json(
+        await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidExpiresAt"),
+        400,
+      );
+    }
+
+    const db = c.get("rawDb");
+    await ensureShortlinksTable(db);
+
+    const result = await createShortlink(db, {
+      code: trimmedCode || undefined,
+      targetUrl,
+      title: input.title?.trim() ?? "",
+      description: input.description?.trim() ?? "",
+      statusCode: normalizeStatusCode(input.statusCode),
+      enabled: input.enabled ?? true,
+      expiresAt: expires.value,
+    });
+
+    if (!result.ok) {
+      return c.json(await localizedErrorPayload(c, "CONFLICT", "shortlinks.duplicateCode"), 409);
+    }
+
+    return c.json(result.item, 201);
+  });
+
+  app.put("/:id", validateJson(UpdateShortlinkSchema, "shortlinks.invalidPayload"), async (c) => {
+    setCacheScope(c, "none");
+    skipD1Bookmark(c);
+
+    const id = parsePositiveInt(c.req.param("id"));
+    if (id === null) {
+      return c.json(await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidId"), 400);
+    }
+
+    const input = c.req.valid<ShortlinkUpdatePayload>("json");
+    let nextCode: string | undefined;
+    if (input.code !== undefined) {
+      const trimmed = input.code.trim();
+      if (!isValidShortlinkCode(trimmed)) {
         return c.json(await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidCode"), 400);
       }
+      nextCode = trimmed;
+    }
 
-      const targetUrl = normalizeTargetUrl(input.targetUrl);
-      if (!targetUrl) {
+    let nextTargetUrl: string | undefined;
+    if (input.targetUrl !== undefined) {
+      const normalized = normalizeTargetUrl(input.targetUrl);
+      if (!normalized) {
         return c.json(await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidUrl"), 400);
       }
+      nextTargetUrl = normalized;
+    }
 
+    let nextExpiresAt: string | null | undefined;
+    if (input.expiresAt !== undefined) {
       const expires = normalizeExpiresAt(input.expiresAt);
       if (!expires.ok) {
         return c.json(
@@ -90,94 +145,32 @@ export function createShortlinksRoutes() {
           400,
         );
       }
+      nextExpiresAt = expires.value;
+    }
 
-      const db = c.get("rawDb");
-      await ensureShortlinksTable(db);
+    const db = c.get("rawDb");
+    await ensureShortlinksTable(db);
 
-      const result = await createShortlink(db, {
-        code: trimmedCode || undefined,
-        targetUrl,
-        title: input.title?.trim() ?? "",
-        description: input.description?.trim() ?? "",
-        statusCode: normalizeStatusCode(input.statusCode),
-        enabled: input.enabled ?? true,
-        expiresAt: expires.value,
-      });
+    const result = await updateShortlink(db, id, {
+      code: nextCode,
+      targetUrl: nextTargetUrl,
+      title: input.title !== undefined ? input.title.trim() : undefined,
+      description: input.description !== undefined ? input.description.trim() : undefined,
+      statusCode:
+        input.statusCode !== undefined ? normalizeStatusCode(input.statusCode) : undefined,
+      enabled: input.enabled,
+      expiresAt: nextExpiresAt,
+    });
 
-      if (!result.ok) {
-        return c.json(await localizedErrorPayload(c, "CONFLICT", "shortlinks.duplicateCode"), 409);
+    if (!result.ok) {
+      if (result.reason === "not_found") {
+        return c.json(await localizedErrorPayload(c, "NOT_FOUND", "shortlinks.notFound"), 404);
       }
+      return c.json(await localizedErrorPayload(c, "CONFLICT", "shortlinks.duplicateCode"), 409);
+    }
 
-      return c.json(result.item, 201);
-    },
-  );
-
-  app.put(
-    "/:id",
-    validateJson(UpdateShortlinkSchema, "shortlinks.invalidPayload"),
-    async (c) => {
-      setCacheScope(c, "none");
-      skipD1Bookmark(c);
-
-      const id = parsePositiveInt(c.req.param("id"));
-      if (id === null) {
-        return c.json(await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidId"), 400);
-      }
-
-      const input = c.req.valid<ShortlinkUpdatePayload>("json");
-      let nextCode: string | undefined;
-      if (input.code !== undefined) {
-        const trimmed = input.code.trim();
-        if (!isValidShortlinkCode(trimmed)) {
-          return c.json(await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidCode"), 400);
-        }
-        nextCode = trimmed;
-      }
-
-      let nextTargetUrl: string | undefined;
-      if (input.targetUrl !== undefined) {
-        const normalized = normalizeTargetUrl(input.targetUrl);
-        if (!normalized) {
-          return c.json(await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidUrl"), 400);
-        }
-        nextTargetUrl = normalized;
-      }
-
-      let nextExpiresAt: string | null | undefined;
-      if (input.expiresAt !== undefined) {
-        const expires = normalizeExpiresAt(input.expiresAt);
-        if (!expires.ok) {
-          return c.json(
-            await localizedErrorPayload(c, "BAD_REQUEST", "shortlinks.invalidExpiresAt"),
-            400,
-          );
-        }
-        nextExpiresAt = expires.value;
-      }
-
-      const db = c.get("rawDb");
-      await ensureShortlinksTable(db);
-
-      const result = await updateShortlink(db, id, {
-        code: nextCode,
-        targetUrl: nextTargetUrl,
-        title: input.title !== undefined ? input.title.trim() : undefined,
-        description: input.description !== undefined ? input.description.trim() : undefined,
-        statusCode: input.statusCode !== undefined ? normalizeStatusCode(input.statusCode) : undefined,
-        enabled: input.enabled,
-        expiresAt: nextExpiresAt,
-      });
-
-      if (!result.ok) {
-        if (result.reason === "not_found") {
-          return c.json(await localizedErrorPayload(c, "NOT_FOUND", "shortlinks.notFound"), 404);
-        }
-        return c.json(await localizedErrorPayload(c, "CONFLICT", "shortlinks.duplicateCode"), 409);
-      }
-
-      return c.json(result.item);
-    },
-  );
+    return c.json(result.item);
+  });
 
   app.delete("/:id", async (c) => {
     setCacheScope(c, "none");

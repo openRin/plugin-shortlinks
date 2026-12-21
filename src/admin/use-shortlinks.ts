@@ -219,7 +219,10 @@ export function useShortlinksPage() {
     void loadList();
   }
 
-  function getStatusMeta(item: ShortlinkDTO): { tone: "success" | "warning" | "muted"; label: string } {
+  function getStatusMeta(item: ShortlinkDTO): {
+    tone: "success" | "warning" | "muted";
+    label: string;
+  } {
     if (!item.enabled) {
       return { tone: "muted", label: t("shortlinks.statusDisabled") };
     }

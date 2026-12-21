@@ -4,7 +4,8 @@ import { registerServerErrors } from "@openrin/i18n/errors";
 
 const SHORTLINKS_ERRORS_EN = {
   "shortlinks.invalidPayload": "Invalid short link payload",
-  "shortlinks.invalidCode": "Short code may only contain letters, numbers, hyphens, and underscores (1-64 characters)",
+  "shortlinks.invalidCode":
+    "Short code may only contain letters, numbers, hyphens, and underscores (1-64 characters)",
   "shortlinks.invalidUrl": "Target URL must be a valid http:// or https:// address",
   "shortlinks.invalidExpiresAt": "Expiration time must be a valid ISO date/time",
   "shortlinks.invalidId": "Invalid short link ID",
@@ -37,7 +38,8 @@ const SHORTLINKS_ERRORS_ZH_TW = {
 const SHORTLINKS_ERRORS_JA = {
   "shortlinks.invalidPayload": "短縮リンクのパラメータが無効です",
   "shortlinks.invalidCode": "短縮コードは半角英数字・ハイフン・アンダースコアのみ（1〜64文字）",
-  "shortlinks.invalidUrl": "転送先 URL は有効な http:// または https:// アドレスである必要があります",
+  "shortlinks.invalidUrl":
+    "転送先 URL は有効な http:// または https:// アドレスである必要があります",
   "shortlinks.invalidExpiresAt": "有効期限の日時形式が無効です",
   "shortlinks.invalidId": "短縮リンク ID が無効です",
   "shortlinks.duplicateCode": "この短縮コードは既に存在します",
