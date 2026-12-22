@@ -56,4 +56,19 @@ export async function ensureShortlinksTable(db: RinD1Database): Promise<void> {
   return task;
 }
 
+export function isMissingShortlinksSchemaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /no such (?:table|column)/i.test(msg);
+}
+
+export async function withShortlinksSchema<T>(db: RinD1Database, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isMissingShortlinksSchemaError(err)) throw err;
+    await ensureShortlinksTable(db);
+    return fn();
+  }
+}
+
 export default SHORTLINKS_MIGRATIONS;

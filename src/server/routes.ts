@@ -21,7 +21,7 @@ import {
   type ShortlinkUpdatePayload,
   UpdateShortlinkSchema,
 } from "../lib/types.ts";
-import { ensureShortlinksTable } from "../migrations.ts";
+import { ensureShortlinksTable, withShortlinksSchema } from "../migrations.ts";
 import { registerShortlinksServerErrors } from "./errors.ts";
 
 function parsePositiveInt(raw: string | undefined): number | null {
@@ -55,12 +55,13 @@ export function createShortlinksRoutes() {
 
   app.get("/", async (c) => {
     const db = c.get("rawDb");
-    await ensureShortlinksTable(db);
     const limit = parseLimit(c.req.query("limit"));
     const offset = parseOffset(c.req.query("offset"));
     const q = c.req.query("q") ?? undefined;
     const enabled = parseEnabledFilter(c.req.query("enabled"));
-    const result = await listShortlinks(db, { limit, offset, q, enabled });
+    const result = await withShortlinksSchema(db, () =>
+      listShortlinks(db, { limit, offset, q, enabled }),
+    );
     return c.json(result);
   });
 

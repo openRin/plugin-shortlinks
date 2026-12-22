@@ -1,5 +1,5 @@
 import type { RinD1Database } from "@openrin/contracts";
-import { ensureShortlinksTable } from "../migrations.ts";
+import { withShortlinksSchema } from "../migrations.ts";
 import { getShortlinkByCode, recordShortlinkClick } from "./queries.ts";
 import {
   isSafeRedirectUrl,
@@ -31,8 +31,7 @@ export async function resolveShortlinkRedirect(
     return { kind: "not_found" };
   }
 
-  await ensureShortlinksTable(db);
-  const link = await getShortlinkByCode(db, rawCode);
+  const link = await withShortlinksSchema(db, () => getShortlinkByCode(db, rawCode));
   if (!link || !link.enabled) {
     return { kind: "not_found" };
   }
@@ -45,7 +44,11 @@ export async function resolveShortlinkRedirect(
     return { kind: "not_found" };
   }
 
-  await recordShortlinkClick(db, link.id);
+  try {
+    await recordShortlinkClick(db, link.id);
+  } catch (err) {
+    console.warn("[shortlinks] Click tracking skipped (D1 write error):", err);
+  }
   return {
     kind: "redirect",
     code: link.code,
