@@ -619,4 +619,82 @@ describe("shortlinks MCP tools", () => {
     const afterDelete = await mcp.call("list_shortlinks", { limit: 10, offset: 0 });
     expect((afterDelete!.data as { total: number }).total).toBe(0);
   });
+
+  it("redirects and lists with zero DDL statements when D1 cannot write", async () => {
+    const db = createD1Adapter();
+    await ensureShortlinksTable(db);
+    await db
+      .prepare(
+        "INSERT INTO shortlinks (code, target_url, title, description, status_code, enabled, clicks, expires_at, last_clicked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)",
+      )
+      .bind(
+        "ro",
+        "https://docs.openrin.org/",
+        "ReadOnly",
+        "",
+        302,
+        1,
+        "2026-01-01T00:00:00.000Z",
+        "2026-01-01T00:00:00.000Z",
+      )
+      .run();
+
+    const writeSqls: string[] = [];
+    const readOnlyDb = {
+      prepare(sql: string) {
+        const inner = db.prepare(sql);
+        const isWrite = /^\s*(CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql);
+        const wrap = (stmt: unknown): unknown => {
+          const s = stmt as {
+            bind: (...args: unknown[]) => unknown;
+            first: () => Promise<unknown>;
+            all: () => Promise<unknown>;
+            run: () => Promise<unknown>;
+          };
+          return {
+            _raw: s,
+            bind: (...args: unknown[]) => wrap(s.bind(...args)),
+            first: () => s.first(),
+            all: () => s.all(),
+            run: async () => {
+              if (isWrite) {
+                writeSqls.push(sql);
+                throw new Error("D1_ERROR: daily row write limit exceeded");
+              }
+              return s.run();
+            },
+          };
+        };
+        return wrap(inner);
+      },
+      batch: (stmts: Array<{ _raw: unknown }>) => db.batch(stmts.map((s) => s._raw) as never),
+    };
+
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const pub = createPublicTestApp(readOnlyDb as never);
+      const goRes = await pub.request("/go/ro", { redirect: "manual" });
+      expect(goRes.status).toBe(302);
+      expect(goRes.headers.get("Location")).toBe("https://docs.openrin.org/");
+      expect(writeSqls.some((s) => /CREATE|ALTER|DROP/i.test(s))).toBe(false);
+
+      const { createShortlinksRoutes } = await import("../server/routes.ts");
+      const { Router } = await import("@openrin/contracts/router");
+      const admin = new Router();
+      admin.use("*", async (c, next) => {
+        const ctx = c as unknown as { set: (k: string, v: unknown) => void };
+        ctx.set("user", { id: 1, role: "admin" });
+        ctx.set("rawDb", readOnlyDb);
+        await next();
+      });
+      admin.route("/", createShortlinksRoutes() as never);
+      const listRes = await admin.request("/");
+      expect(listRes.status).toBe(200);
+      const listJson = (await listRes.json()) as { items: Array<{ code: string }> };
+      expect(listJson.items.some((i) => i.code === "ro")).toBe(true);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });
