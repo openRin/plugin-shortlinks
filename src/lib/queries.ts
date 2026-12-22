@@ -219,39 +219,53 @@ export async function updateShortlink(
   id: number,
   input: UpdateShortlinkRecordInput,
 ): Promise<UpdateShortlinkResult> {
-  const existing = await getShortlinkById(db, id);
-  if (!existing) {
-    return { ok: false, reason: "not_found" };
+  const sets: string[] = [];
+  const binds: unknown[] = [];
+  if (input.code !== undefined) {
+    sets.push("code = ?");
+    binds.push(input.code);
   }
-
-  const nextCode = input.code ?? existing.code;
-  const nextTargetUrl = input.targetUrl ?? existing.targetUrl;
-  const nextTitle = input.title ?? existing.title;
-  const nextDescription = input.description ?? existing.description;
-  const nextStatusCode = input.statusCode ?? existing.statusCode;
-  const nextEnabled = input.enabled ?? existing.enabled;
-  const nextExpiresAt = input.expiresAt !== undefined ? input.expiresAt : existing.expiresAt;
+  if (input.targetUrl !== undefined) {
+    sets.push("target_url = ?");
+    binds.push(input.targetUrl);
+  }
+  if (input.title !== undefined) {
+    sets.push("title = ?");
+    binds.push(input.title);
+  }
+  if (input.description !== undefined) {
+    sets.push("description = ?");
+    binds.push(input.description);
+  }
+  if (input.statusCode !== undefined) {
+    sets.push("status_code = ?");
+    binds.push(input.statusCode);
+  }
+  if (input.enabled !== undefined) {
+    sets.push("enabled = ?");
+    binds.push(input.enabled ? 1 : 0);
+  }
+  if (input.expiresAt !== undefined) {
+    sets.push("expires_at = ?");
+    binds.push(input.expiresAt);
+  }
+  if (sets.length === 0) {
+    const existing = await getShortlinkById(db, id);
+    return existing ? { ok: true, item: existing } : { ok: false, reason: "not_found" };
+  }
   const updatedAt = new Date().toISOString();
+  sets.push("updated_at = ?");
+  binds.push(updatedAt, id);
 
   try {
     const updated = await db
       .prepare(
         `UPDATE shortlinks
-         SET code = ?, target_url = ?, title = ?, description = ?, status_code = ?, enabled = ?, expires_at = ?, updated_at = ?
+         SET ${sets.join(", ")}
          WHERE id = ?
          RETURNING ${SELECT_COLUMNS}`,
       )
-      .bind(
-        nextCode,
-        nextTargetUrl,
-        nextTitle,
-        nextDescription,
-        nextStatusCode,
-        nextEnabled ? 1 : 0,
-        nextExpiresAt,
-        updatedAt,
-        id,
-      )
+      .bind(...binds)
       .first<ShortlinkRow>();
 
     if (!updated) {
