@@ -153,6 +153,7 @@ function createSsrHarness(db: RinD1Database) {
     },
     addSlot: () => () => {},
     addNavItem: () => () => {},
+    addProseEmbed: () => () => {},
     addLiveFragment: () => () => {},
     registerEnhancerTrigger: () => () => {},
     extendPageBatch: () => () => {},
@@ -242,6 +243,10 @@ describe("shortlinks validation helpers", () => {
     expect(isSafeRedirectUrl("data:text/html,<script>alert(1)</script>")).toBe(false);
     expect(isSafeRedirectUrl("vbscript:msgbox(1)")).toBe(false);
     expect(isSafeRedirectUrl("ftp://example.com/file")).toBe(false);
+    expect(isSafeRedirectUrl("https://user:pass@example.com/path")).toBe(false);
+    expect(isSafeRedirectUrl("https://user@example.com/path")).toBe(false);
+    expect(isSafeRedirectUrl("https://:pass@example.com/path")).toBe(false);
+    expect(isSafeRedirectUrl("http://admin:secret@openrin.org/")).toBe(false);
     expect(isSafeRedirectUrl("not-a-url")).toBe(false);
   });
 
@@ -696,5 +701,78 @@ describe("shortlinks MCP tools", () => {
     } finally {
       console.warn = origWarn;
     }
+  });
+
+  it("list_shortlinks performs zero DDL on warm DB and lazily initializes missing table", async () => {
+    const createSpyDb = (inner: RinD1Database) => {
+      const ddlSqls: string[] = [];
+      const rawMap = new WeakMap<
+        RinD1PreparedStatement,
+        { raw: RinD1PreparedStatement; sql: string }
+      >();
+      const wrapStmt = (stmt: RinD1PreparedStatement, sql: string): RinD1PreparedStatement => {
+        const wrappedStmt = {
+          bind: (...args: unknown[]) => wrapStmt(stmt.bind(...args), sql),
+          first: () => stmt.first(),
+          all: () => stmt.all(),
+          run: () => {
+            if (/^\s*(CREATE|ALTER|DROP)\b/i.test(sql)) ddlSqls.push(sql);
+            return stmt.run();
+          },
+        } as unknown as RinD1PreparedStatement;
+        rawMap.set(wrappedStmt, { raw: stmt, sql });
+        return wrappedStmt;
+      };
+      const wrapped = {
+        prepare: (sql: string) => wrapStmt(inner.prepare(sql), sql),
+        batch: (stmts: RinD1PreparedStatement[]) => {
+          const unwrapped = stmts.map((s) => {
+            const entry = rawMap.get(s);
+            if (entry) {
+              if (/^\s*(CREATE|ALTER|DROP)\b/i.test(entry.sql)) ddlSqls.push(entry.sql);
+              return entry.raw;
+            }
+            return s;
+          });
+          return inner.batch(unwrapped);
+        },
+      } as unknown as RinD1Database;
+      return { wrapped, ddlSqls };
+    };
+
+    // Case 1: Fresh empty DB — missing table triggers lazy schema init once.
+    const coldBase = createD1Adapter();
+    const coldSpy = createSpyDb(coldBase);
+    const coldMcp = createMcpHarness(coldSpy.wrapped);
+    const coldResult = await coldMcp.call("list_shortlinks", { limit: 10, offset: 0 });
+    expect(coldResult).toBeTruthy();
+    expect(coldResult!.isError).toBeUndefined();
+    expect((coldResult!.data as { total: number }).total).toBe(0);
+    expect(coldSpy.ddlSqls.some((s) => /CREATE TABLE/i.test(s))).toBe(true);
+
+    // Case 2: Warm DB via a brand-new wrapper (not in ensuredDbs WeakSet) — zero DDL.
+    await coldBase
+      .prepare(
+        "INSERT INTO shortlinks (code, target_url, title, description, status_code, enabled, clicks, expires_at, last_clicked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)",
+      )
+      .bind(
+        "warm",
+        "https://openrin.org/warm",
+        "Warm",
+        "",
+        302,
+        1,
+        "2026-01-01T00:00:00.000Z",
+        "2026-01-01T00:00:00.000Z",
+      )
+      .run();
+    const warmSpy = createSpyDb(coldBase);
+    const warmMcp = createMcpHarness(warmSpy.wrapped);
+    const warmResult = await warmMcp.call("list_shortlinks", { limit: 10, offset: 0 });
+    expect(warmResult).toBeTruthy();
+    expect(warmResult!.isError).toBeUndefined();
+    expect((warmResult!.data as { items: Array<{ code: string }>; total: number }).total).toBe(1);
+    expect((warmResult!.data as { items: Array<{ code: string }> }).items[0]?.code).toBe("warm");
+    expect(warmSpy.ddlSqls).toEqual([]);
   });
 });
