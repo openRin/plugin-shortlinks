@@ -1,6 +1,7 @@
 import { Router, type RouterContext } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
+import { skipD1Bookmark } from "@openrin/server/d1-session";
 import { localizedErrorPayload, validateJson } from "@openrin/server/errors";
 import {
   createShortlink,
@@ -66,7 +67,7 @@ export function createShortlinksRoutes() {
   });
 
   app.post("/", validateJson(CreateShortlinkSchema, "shortlinks.invalidPayload"), async (c) => {
-    c.header("X-Rin-Skip-D1-Bookmark", "1");
+    skipD1Bookmark(c);
 
     const input = c.req.valid<ShortlinkInputPayload>("json");
     const trimmedCode = input.code?.trim();
@@ -108,7 +109,7 @@ export function createShortlinksRoutes() {
   });
 
   app.put("/:id", validateJson(UpdateShortlinkSchema, "shortlinks.invalidPayload"), async (c) => {
-    c.header("X-Rin-Skip-D1-Bookmark", "1");
+    skipD1Bookmark(c);
 
     const id = parsePositiveInt(c.req.param("id"));
     if (id === null) {
@@ -171,7 +172,7 @@ export function createShortlinksRoutes() {
   });
 
   app.delete("/:id", async (c) => {
-    c.header("X-Rin-Skip-D1-Bookmark", "1");
+    skipD1Bookmark(c);
 
     const id = parsePositiveInt(c.req.param("id"));
     if (id === null) {
@@ -197,7 +198,7 @@ export function createShortlinksPublicRoutes() {
   const app = new Router<ServerEnv>();
 
   const handleRedirect = async (c: RouterContext<ServerEnv>) => {
-    c.header("X-Rin-Skip-D1-Bookmark", "1");
+    skipD1Bookmark(c);
 
     const rawCode = c.req.param("code") ?? "";
     let decoded: string;

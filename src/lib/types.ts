@@ -86,6 +86,7 @@ export function isSafeRedirectUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
     return parsed.hostname.length > 0;
   } catch {
     return false;
