@@ -18,7 +18,6 @@ export const shortlinksAdmin = {
     expiresAtLabel: "期限 {{time}}",
     copyLink: "リンクをコピー",
     copied: "短縮リンクをコピーしました",
-    openTarget: "転送先を開く",
     edit: "編集",
     delete: "削除",
     deleteTitle: "短縮リンクを削除",
@@ -49,6 +48,5 @@ export const shortlinksAdmin = {
     loadFailed: "短縮リンク一覧の読み込みに失敗しました",
     invalidUrl: "有効な http:// または https:// URL を入力してください",
     invalidCode: "短縮コードは半角英数字・ハイフン・アンダースコアのみ使用できます",
-    previewLabel: "短縮 URL",
   },
 } as const;

@@ -18,7 +18,6 @@ export const shortlinksAdmin = {
     expiresAtLabel: "Expires {{time}}",
     copyLink: "Copy link",
     copied: "Short link copied",
-    openTarget: "Open target URL",
     edit: "Edit",
     delete: "Delete",
     deleteTitle: "Delete short link",
@@ -49,6 +48,5 @@ export const shortlinksAdmin = {
     loadFailed: "Failed to load short links",
     invalidUrl: "Please enter a valid http:// or https:// URL",
     invalidCode: "Short code may only contain letters, numbers, hyphens, and underscores",
-    previewLabel: "Short URL",
   },
 } as const;

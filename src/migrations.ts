@@ -56,9 +56,34 @@ export async function ensureShortlinksTable(db: RinD1Database): Promise<void> {
   return task;
 }
 
+const MISSING_SCHEMA_RE = /no such (?:table|column)/i;
+const D1_READONLY_OR_QUOTA_RE =
+  /D1_ERROR.*(?:daily row (?:write|read) limit|exceeded|limit|quota|storage limit|free tier)|attempt to write a readonly database|SQLITE_READONLY|database is read-only|cannot write|daily row/i;
+
+function matchesErrorChain(err: unknown, pattern: RegExp): boolean {
+  let current: unknown = err;
+  const seen = new Set<object>();
+  for (let depth = 0; current != null && depth < 5; depth += 1) {
+    if (typeof current === "object") {
+      if (seen.has(current)) break;
+      seen.add(current);
+    }
+    const msg = current instanceof Error ? current.message : String(current);
+    if (pattern.test(msg)) return true;
+    current =
+      typeof current === "object" && "cause" in current
+        ? (current as { cause?: unknown }).cause
+        : undefined;
+  }
+  return false;
+}
+
 export function isMissingShortlinksSchemaError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  return /no such (?:table|column)/i.test(msg);
+  return matchesErrorChain(err, MISSING_SCHEMA_RE);
+}
+
+export function isD1ReadOnlyOrQuotaError(err: unknown): boolean {
+  return matchesErrorChain(err, D1_READONLY_OR_QUOTA_RE);
 }
 
 export async function withShortlinksSchema<T>(db: RinD1Database, fn: () => Promise<T>): Promise<T> {

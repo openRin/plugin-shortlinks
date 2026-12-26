@@ -18,7 +18,6 @@ export const shortlinksAdmin = {
     expiresAtLabel: "过期于 {{time}}",
     copyLink: "复制短链",
     copied: "短链已复制",
-    openTarget: "打开目标链接",
     edit: "编辑",
     delete: "删除",
     deleteTitle: "删除短链",
@@ -48,6 +47,5 @@ export const shortlinksAdmin = {
     loadFailed: "加载短链列表失败",
     invalidUrl: "请输入有效的 http:// 或 https:// 地址",
     invalidCode: "短码仅支持字母、数字、连字符与下划线",
-    previewLabel: "短链地址",
   },
 } as const;
