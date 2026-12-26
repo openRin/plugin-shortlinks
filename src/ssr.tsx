@@ -1,6 +1,6 @@
 /** @jsxImportSource @openrin/jsx */
 import { defineSsrPlugin, type SsrRegistryService } from "@openrin/plugin-kernel/ssr";
-import { resolveShortlinkRedirect } from "./lib/redirect.ts";
+import { resolveShortlinkRedirect, type ShortlinkExecContext } from "./lib/redirect.ts";
 import { isValidShortlinkCode } from "./lib/types.ts";
 
 const SHORTLINK_PATH_REGEX = /^\/(?:go|s)\/([^/]+)$/;
@@ -29,8 +29,9 @@ export const shortlinksSsrPlugin = defineSsrPlugin({
         id: "shortlinks-redirect",
         priority: 10,
         match: matchShortlinkPath,
-        async load({ db }, params) {
-          const resolved = await resolveShortlinkRedirect(db, params.code ?? "");
+        async load(ctx, params) {
+          const execCtx = (ctx as { execCtx?: ShortlinkExecContext }).execCtx;
+          const resolved = await resolveShortlinkRedirect(ctx.db, params.code ?? "", execCtx);
           if (resolved.kind === "not_found") return null;
 
           if (resolved.kind === "expired") {

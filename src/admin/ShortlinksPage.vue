@@ -360,4 +360,11 @@ const rows = computed(() =>
     justify-content: flex-end;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .shortlink-row,
+  .shortlink-target {
+    transition: none;
+  }
+}
 </style>

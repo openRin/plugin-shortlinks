@@ -15,13 +15,19 @@ import type {
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import manifest from "../../rin.plugin.json";
+import { resolveShortlinkRedirect, type ShortlinkExecContext } from "../lib/redirect.ts";
 import {
   generateShortlinkCode,
   isSafeRedirectUrl,
   isValidShortlinkCode,
   normalizeExpiresAt,
 } from "../lib/types.ts";
-import { ensureShortlinksTable, SHORTLINKS_MIGRATIONS } from "../migrations.ts";
+import {
+  ensureShortlinksTable,
+  isD1ReadOnlyOrQuotaError,
+  isMissingShortlinksSchemaError,
+  SHORTLINKS_MIGRATIONS,
+} from "../migrations.ts";
 import { registerShortlinksMcpTools } from "../server/mcp.ts";
 import { createShortlinksPublicRoutes, createShortlinksRoutes } from "../server/routes.ts";
 import { matchShortlinkPath, shortlinksSsrPlugin } from "../ssr.tsx";
@@ -137,14 +143,14 @@ function createPublicTestApp(db: RinD1Database) {
   root.route("/v1/shortlinks", createShortlinksPublicRoutes());
 
   return {
-    async request(path: string, init?: RequestInit) {
+    async request(path: string, init?: RequestInit, execCtx?: ShortlinkExecContext) {
       const req = new Request(`https://blog.example.com/v1/shortlinks${path}`, init);
-      return root.fetch(req);
+      return root.fetch(req, undefined, execCtx as never);
     },
   };
 }
 
-function createSsrHarness(db: RinD1Database) {
+function createSsrHarness(db: RinD1Database, execCtx?: ShortlinkExecContext) {
   const pages: SsrPageDefinition[] = [];
   const registry: SsrRegistryService = {
     addPage(def) {
@@ -175,12 +181,13 @@ function createSsrHarness(db: RinD1Database) {
       for (const page of pages) {
         const params = page.match(path);
         if (!params) continue;
-        const ctx: SsrPageMatchContext = {
+        const ctx: SsrPageMatchContext & { execCtx?: ShortlinkExecContext } = {
           path,
           url,
           db,
           site: {},
           preloadedSite: {},
+          ...(execCtx ? { execCtx } : {}),
         };
         return page.load(ctx, params);
       }
@@ -392,8 +399,9 @@ describe("shortlinks SSR redirects", () => {
 });
 
 describe("shortlinks public redirect API & manifest (R2 static mirror)", () => {
-  it("declares workerRoutes and publicReadRoutes without legacy styles field", () => {
+  it("declares workerRoutes, publicReadRoutes, and affectsPublicSite without legacy styles field", () => {
     expect((manifest as { workerRoutes?: string[] }).workerRoutes).toEqual(["/go/", "/s/"]);
+    expect((manifest as { affectsPublicSite?: boolean }).affectsPublicSite).toBe(true);
     expect(manifest.serverCapabilities?.routes).toEqual(["/v1/admin/shortlinks", "/v1/shortlinks"]);
     expect(manifest.serverCapabilities?.publicReadRoutes).toEqual(["/v1/shortlinks"]);
     expect("styles" in manifest).toBe(false);
@@ -774,5 +782,303 @@ describe("shortlinks MCP tools", () => {
     expect((warmResult!.data as { items: Array<{ code: string }>; total: number }).total).toBe(1);
     expect((warmResult!.data as { items: Array<{ code: string }> }).items[0]?.code).toBe("warm");
     expect(warmSpy.ddlSqls).toEqual([]);
+  });
+});
+
+describe("shortlinks zero-DDL reads, error causes, waitUntil, and quota degradation", () => {
+  it("walks err.cause chain up to depth 5 in schema and quota error helpers", () => {
+    const missingRoot = new Error("no such table: shortlinks");
+    const depth4Missing = new Error("l4", {
+      cause: new Error("l3", {
+        cause: new Error("l2", {
+          cause: new Error("l1", { cause: missingRoot }),
+        }),
+      }),
+    });
+    const depth5Missing = new Error("l5", { cause: depth4Missing });
+    expect(isMissingShortlinksSchemaError(missingRoot)).toBe(true);
+    expect(isMissingShortlinksSchemaError(depth4Missing)).toBe(true);
+    expect(isMissingShortlinksSchemaError(depth5Missing)).toBe(false);
+
+    const quotaRoot = new Error("D1_ERROR: daily row write limit exceeded");
+    const wrappedQuota = new Error("query failed", {
+      cause: new Error("driver error", { cause: quotaRoot }),
+    });
+    const readonlyRoot = new Error("SQLITE_READONLY: attempt to write a readonly database");
+    expect(isD1ReadOnlyOrQuotaError(wrappedQuota)).toBe(true);
+    expect(isD1ReadOnlyOrQuotaError(new Error("wrap", { cause: readonlyRoot }))).toBe(true);
+    expect(isD1ReadOnlyOrQuotaError(missingRoot)).toBe(false);
+    expect(isD1ReadOnlyOrQuotaError(new Error("UNIQUE constraint failed"))).toBe(false);
+
+    const cyclic: { message: string; cause?: unknown } = { message: "generic" };
+    cyclic.cause = cyclic;
+    expect(isMissingShortlinksSchemaError(cyclic)).toBe(false);
+    expect(isD1ReadOnlyOrQuotaError(cyclic)).toBe(false);
+  });
+
+  it("returns not_found / null / empty list with zero DDL or PRAGMA on a cold read-only D1", async () => {
+    const coldDb = createD1Adapter();
+    const ddlOrPragmaSqls: string[] = [];
+    const wrapStmt = (stmt: RinD1PreparedStatement, sql: string): RinD1PreparedStatement =>
+      ({
+        _raw: stmt,
+        bind: (...args: unknown[]) => wrapStmt(stmt.bind(...args), sql),
+        first: () => {
+          if (/^\s*(CREATE|ALTER|DROP|PRAGMA)\b/i.test(sql)) ddlOrPragmaSqls.push(sql);
+          return stmt.first();
+        },
+        all: () => {
+          if (/^\s*(CREATE|ALTER|DROP|PRAGMA)\b/i.test(sql)) ddlOrPragmaSqls.push(sql);
+          return stmt.all();
+        },
+        run: () => {
+          if (/^\s*(CREATE|ALTER|DROP|PRAGMA|INSERT|UPDATE|DELETE)\b/i.test(sql)) {
+            ddlOrPragmaSqls.push(sql);
+            throw new Error("attempt to write a readonly database");
+          }
+          return stmt.run();
+        },
+      }) as unknown as RinD1PreparedStatement;
+
+    const spyDb = {
+      prepare: (sql: string) => {
+        if (/^\s*(CREATE|ALTER|DROP|PRAGMA)\b/i.test(sql)) {
+          ddlOrPragmaSqls.push(sql);
+        }
+        return wrapStmt(coldDb.prepare(sql), sql);
+      },
+      batch: (stmts: Array<{ _raw?: RinD1PreparedStatement }>) =>
+        coldDb.batch(stmts.map((s) => s._raw ?? (s as unknown as RinD1PreparedStatement))),
+    } as unknown as RinD1Database;
+
+    expect(await resolveShortlinkRedirect(spyDb, "missing")).toEqual({ kind: "not_found" });
+
+    const ssr = createSsrHarness(spyDb);
+    expect(await ssr.resolve("/go/missing")).toBeNull();
+
+    const pub = createPublicTestApp(spyDb);
+    const pubRes = await pub.request("/go/missing", { redirect: "manual" });
+    expect(pubRes.status).toBe(404);
+
+    const admin = createAdminTestApp(spyDb);
+    const listRes = await admin.request("/?limit=10&offset=5");
+    expect(listRes.status).toBe(200);
+    expect(await listRes.json()).toEqual({ items: [], total: 0, limit: 10, offset: 5 });
+
+    expect(ddlOrPragmaSqls).toEqual([]);
+  });
+
+  it("tracks clicks non-blockingly via execCtx.waitUntil and swallows D1 write/quota errors", async () => {
+    const db = createD1Adapter();
+    await ensureShortlinksTable(db);
+    await db
+      .prepare(
+        "INSERT INTO shortlinks (code, target_url, title, description, status_code, enabled, clicks, expires_at, last_clicked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)",
+      )
+      .bind(
+        "fast",
+        "https://openrin.org/fast",
+        "Fast",
+        "",
+        302,
+        1,
+        "2026-01-01T00:00:00.000Z",
+        "2026-01-01T00:00:00.000Z",
+      )
+      .run();
+
+    let releaseClickWrite!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseClickWrite = resolve;
+    });
+    let clickStarted = false;
+
+    const delayedClickDb = {
+      prepare(sql: string) {
+        const inner = db.prepare(sql);
+        const isUpdate = /^\s*UPDATE\b/i.test(sql);
+        const wrap = (stmt: RinD1PreparedStatement): RinD1PreparedStatement =>
+          ({
+            bind: (...args: unknown[]) => wrap(stmt.bind(...args)),
+            first: () => stmt.first(),
+            all: () => stmt.all(),
+            run: async () => {
+              if (isUpdate) {
+                clickStarted = true;
+                await gate;
+              }
+              return stmt.run();
+            },
+          }) as unknown as RinD1PreparedStatement;
+        return wrap(inner);
+      },
+      batch: (stmts: RinD1PreparedStatement[]) => db.batch(stmts),
+    } as unknown as RinD1Database;
+
+    const pending: Promise<unknown>[] = [];
+    const execCtx: ShortlinkExecContext = {
+      waitUntil(promise) {
+        pending.push(promise);
+      },
+    };
+
+    // Direct call resolves immediately while UPDATE is still blocked on gate.
+    const direct = await resolveShortlinkRedirect(delayedClickDb, "fast", execCtx);
+    expect(direct).toEqual({
+      kind: "redirect",
+      code: "fast",
+      status: 302,
+      location: "https://openrin.org/fast",
+    });
+    expect(pending.length).toBe(1);
+    expect(clickStarted).toBe(true);
+
+    // Public route and SSR also delegate click tracking to waitUntil.
+    const pub = createPublicTestApp(delayedClickDb);
+    const pubRes = await pub.request("/go/fast", { redirect: "manual" }, execCtx);
+    expect(pubRes.status).toBe(302);
+    expect(pending.length).toBe(2);
+
+    const ssr = createSsrHarness(delayedClickDb, execCtx);
+    const ssrRes = await ssr.resolve("/s/fast");
+    expect(ssrRes?.rawResponse?.status).toBe(302);
+    expect(pending.length).toBe(3);
+
+    releaseClickWrite();
+    await Promise.all(pending);
+
+    const row = await db
+      .prepare("SELECT clicks FROM shortlinks WHERE code = ?")
+      .bind("fast")
+      .first<{ clicks: number }>();
+    expect(row?.clicks).toBe(3);
+
+    // Quota error wrapped in cause inside waitUntil resolves cleanly without rejecting.
+    const quotaClickDb = {
+      prepare(sql: string) {
+        const inner = db.prepare(sql);
+        const isUpdate = /^\s*UPDATE\b/i.test(sql);
+        const wrap = (stmt: RinD1PreparedStatement): RinD1PreparedStatement =>
+          ({
+            bind: (...args: unknown[]) => wrap(stmt.bind(...args)),
+            first: () => stmt.first(),
+            all: () => stmt.all(),
+            run: async () => {
+              if (isUpdate) {
+                throw new Error("write failed", {
+                  cause: new Error("D1_ERROR: daily row write limit exceeded"),
+                });
+              }
+              return stmt.run();
+            },
+          }) as unknown as RinD1PreparedStatement;
+        return wrap(inner);
+      },
+    } as unknown as RinD1Database;
+
+    const failedTasks: Promise<unknown>[] = [];
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const res = await resolveShortlinkRedirect(quotaClickDb, "fast", {
+        waitUntil: (p) => failedTasks.push(p),
+      });
+      expect(res.kind).toBe("redirect");
+      await expect(Promise.all(failedTasks)).resolves.toBeDefined();
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+
+  it("degrades admin write routes to 503 with X-Rin-Degraded and skipD1Bookmark on D1 quota/read-only errors", async () => {
+    const db = createD1Adapter();
+    await ensureShortlinksTable(db);
+    await db
+      .prepare(
+        "INSERT INTO shortlinks (code, target_url, title, description, status_code, enabled, clicks, expires_at, last_clicked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)",
+      )
+      .bind(
+        "existing",
+        "https://openrin.org/",
+        "Existing",
+        "",
+        302,
+        1,
+        "2026-01-01T00:00:00.000Z",
+        "2026-01-01T00:00:00.000Z",
+      )
+      .run();
+
+    const makeFailingDb = (errFactory: () => Error): RinD1Database => {
+      const wrap = (stmt: RinD1PreparedStatement, sql: string): RinD1PreparedStatement =>
+        ({
+          bind: (...args: unknown[]) => wrap(stmt.bind(...args), sql),
+          first: async () => {
+            if (/^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/i.test(sql)) {
+              throw errFactory();
+            }
+            return stmt.first();
+          },
+          all: () => stmt.all(),
+          run: async () => {
+            if (/^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/i.test(sql)) {
+              throw errFactory();
+            }
+            return stmt.run();
+          },
+        }) as unknown as RinD1PreparedStatement;
+      return {
+        prepare: (sql: string) => wrap(db.prepare(sql), sql),
+        batch: async () => {
+          throw errFactory();
+        },
+      } as unknown as RinD1Database;
+    };
+
+    const quotaAdmin = createAdminTestApp(
+      makeFailingDb(
+        () =>
+          new Error("D1 wrapper", {
+            cause: new Error("D1_ERROR: daily row write limit exceeded"),
+          }),
+      ),
+    );
+
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const postRes = await quotaAdmin.request("/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: "new1", targetUrl: "https://example.com" }),
+      });
+      expect(postRes.status).toBe(503);
+      expect(postRes.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+      expect(postRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
+
+      const putRes = await quotaAdmin.request("/1", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: false }),
+      });
+      expect(putRes.status).toBe(503);
+      expect(putRes.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+      expect(putRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
+
+      const delRes = await quotaAdmin.request("/1", { method: "DELETE" });
+      expect(delRes.status).toBe(503);
+      expect(delRes.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+      expect(delRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
+
+      // Non-quota unexpected error must not be masked as d1-write-quota.
+      const unexpectedAdmin = createAdminTestApp(
+        makeFailingDb(() => new Error("unexpected socket reset")),
+      );
+      const errRes = await unexpectedAdmin.request("/1", { method: "DELETE" });
+      expect(errRes.status).toBe(500);
+      expect(errRes.headers.get("X-Rin-Degraded")).toBeNull();
+    } finally {
+      console.warn = origWarn;
+    }
   });
 });
