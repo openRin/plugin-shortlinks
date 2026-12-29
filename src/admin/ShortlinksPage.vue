@@ -296,6 +296,12 @@ const rows = computed(() =>
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+    border-radius: var(--rin-radius-sm);
+  }
 }
 
 .shortlink-target-icon {

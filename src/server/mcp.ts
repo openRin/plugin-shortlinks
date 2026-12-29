@@ -9,7 +9,7 @@ import {
   SHORTLINK_DEFAULT_PAGE_SIZE,
   SHORTLINK_MAX_PAGE_SIZE,
 } from "../lib/types.ts";
-import { ensureShortlinksTable, withShortlinksSchema } from "../migrations.ts";
+import { ensureShortlinksTable, isMissingShortlinksSchemaError } from "../migrations.ts";
 
 function asOptionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -73,15 +73,22 @@ export function registerShortlinksMcpTools(mcp: McpService): Disposer[] {
         additionalProperties: false,
       },
       async execute(args, ctx) {
-        const result = await withShortlinksSchema(ctx.rawDb, () =>
-          listShortlinks(ctx.rawDb, {
-            limit: asLimit(args.limit),
-            offset: asOffset(args.offset),
+        const limit = asLimit(args.limit);
+        const offset = asOffset(args.offset);
+        try {
+          const result = await listShortlinks(ctx.rawDb, {
+            limit,
+            offset,
             q: asOptionalString(args.q),
             enabled: asOptionalBoolean(args.enabled),
-          }),
-        );
-        return { data: result };
+          });
+          return { data: result };
+        } catch (err) {
+          if (isMissingShortlinksSchemaError(err)) {
+            return { data: { items: [], total: 0, limit, offset } };
+          }
+          throw err;
+        }
       },
     }),
   );
