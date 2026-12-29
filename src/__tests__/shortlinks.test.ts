@@ -711,7 +711,7 @@ describe("shortlinks MCP tools", () => {
     }
   });
 
-  it("list_shortlinks performs zero DDL on warm DB and lazily initializes missing table", async () => {
+  it("list_shortlinks performs zero DDL on both cold and warm DBs and returns empty page when table is missing", async () => {
     const createSpyDb = (inner: RinD1Database) => {
       const ddlSqls: string[] = [];
       const rawMap = new WeakMap<
@@ -724,7 +724,7 @@ describe("shortlinks MCP tools", () => {
           first: () => stmt.first(),
           all: () => stmt.all(),
           run: () => {
-            if (/^\s*(CREATE|ALTER|DROP)\b/i.test(sql)) ddlSqls.push(sql);
+            if (/^\s*(CREATE|ALTER|DROP|PRAGMA)\b/i.test(sql)) ddlSqls.push(sql);
             return stmt.run();
           },
         } as unknown as RinD1PreparedStatement;
@@ -732,12 +732,15 @@ describe("shortlinks MCP tools", () => {
         return wrappedStmt;
       };
       const wrapped = {
-        prepare: (sql: string) => wrapStmt(inner.prepare(sql), sql),
+        prepare: (sql: string) => {
+          if (/^\s*(CREATE|ALTER|DROP|PRAGMA)\b/i.test(sql)) ddlSqls.push(sql);
+          return wrapStmt(inner.prepare(sql), sql);
+        },
         batch: (stmts: RinD1PreparedStatement[]) => {
           const unwrapped = stmts.map((s) => {
             const entry = rawMap.get(s);
             if (entry) {
-              if (/^\s*(CREATE|ALTER|DROP)\b/i.test(entry.sql)) ddlSqls.push(entry.sql);
+              if (/^\s*(CREATE|ALTER|DROP|PRAGMA)\b/i.test(entry.sql)) ddlSqls.push(entry.sql);
               return entry.raw;
             }
             return s;
@@ -748,17 +751,23 @@ describe("shortlinks MCP tools", () => {
       return { wrapped, ddlSqls };
     };
 
-    // Case 1: Fresh empty DB — missing table triggers lazy schema init once.
+    // Case 1: Fresh empty cold DB — zero DDL, returns empty list/page with requested limit/offset.
     const coldBase = createD1Adapter();
     const coldSpy = createSpyDb(coldBase);
     const coldMcp = createMcpHarness(coldSpy.wrapped);
-    const coldResult = await coldMcp.call("list_shortlinks", { limit: 10, offset: 0 });
+    const coldResult = await coldMcp.call("list_shortlinks", { limit: 10, offset: 5 });
     expect(coldResult).toBeTruthy();
     expect(coldResult!.isError).toBeUndefined();
-    expect((coldResult!.data as { total: number }).total).toBe(0);
-    expect(coldSpy.ddlSqls.some((s) => /CREATE TABLE/i.test(s))).toBe(true);
+    expect(coldResult!.data).toEqual({ items: [], total: 0, limit: 10, offset: 5 });
+    expect(coldSpy.ddlSqls).toEqual([]);
+
+    const coldTable = await coldBase
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'shortlinks'")
+      .first<{ name: string }>();
+    expect(coldTable).toBeNull();
 
     // Case 2: Warm DB via a brand-new wrapper (not in ensuredDbs WeakSet) — zero DDL.
+    await ensureShortlinksTable(coldBase);
     await coldBase
       .prepare(
         "INSERT INTO shortlinks (code, target_url, title, description, status_code, enabled, clicks, expires_at, last_clicked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)",
@@ -782,6 +791,30 @@ describe("shortlinks MCP tools", () => {
     expect((warmResult!.data as { items: Array<{ code: string }>; total: number }).total).toBe(1);
     expect((warmResult!.data as { items: Array<{ code: string }> }).items[0]?.code).toBe("warm");
     expect(warmSpy.ddlSqls).toEqual([]);
+
+    // Case 3: Non-missing schema error is still surfaced rather than masked.
+    const failingDb = {
+      prepare: () => ({
+        bind: () => ({
+          first: async () => {
+            throw new Error("unexpected D1 network error");
+          },
+          all: async () => {
+            throw new Error("unexpected D1 network error");
+          },
+          run: async () => {
+            throw new Error("unexpected D1 network error");
+          },
+        }),
+      }),
+      batch: async () => {
+        throw new Error("unexpected D1 network error");
+      },
+    } as unknown as RinD1Database;
+    const failingMcp = createMcpHarness(failingDb);
+    await expect(failingMcp.call("list_shortlinks", { limit: 10, offset: 0 })).rejects.toThrow(
+      "unexpected D1 network error",
+    );
   });
 });
 
